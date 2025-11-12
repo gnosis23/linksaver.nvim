@@ -84,22 +84,83 @@ local function open_link_in_browser(url)
 	vim.cmd("silent !" .. cmd)
 end
 
+--- Create a buffer for displaying links with delete functionality
+local function create_links_buffer()
+	local buf = vim.api.nvim_create_buf(false, true)
+
+	-- Set buffer options
+	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
+	vim.api.nvim_set_option_value("filetype", "text", { buf = buf })
+
+	-- Create content with line numbers
+	local lines = {}
+	table.insert(lines, "Saved Links (Press Enter to open, 'x' to delete, 'q' to quit):")
+	table.insert(lines, "")
+	for i, link in ipairs(links) do
+		table.insert(lines, i .. ". " .. link)
+	end
+
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+
+	-- Set up key mappings
+	vim.api.nvim_buf_set_keymap(buf, "n", "q", "", {
+		callback = function()
+			vim.api.nvim_buf_delete(buf, { force = true })
+		end,
+		desc = "Quit links buffer",
+	})
+
+	vim.api.nvim_buf_set_keymap(buf, "n", "<CR>", "", {
+		callback = function()
+			local line_num = vim.api.nvim_win_get_cursor(0)[1]
+			if line_num >= 3 and line_num <= #links + 2 then
+				local link = links[line_num - 2]
+				open_link_in_browser(link)
+			end
+		end,
+		desc = "Open selected link",
+	})
+
+	vim.api.nvim_buf_set_keymap(buf, "n", "x", "", {
+		callback = function()
+			local line_num = vim.api.nvim_win_get_cursor(0)[1]
+			if line_num >= 3 and line_num <= #links + 2 then
+				local link_index = line_num - 2
+				local link = links[link_index]
+
+				vim.ui.select({ "Yes", "No" }, {
+					prompt = "Delete this link: " .. link,
+				}, function(choice)
+					if choice == "Yes" then
+						table.remove(links, link_index)
+						save_links_to_file()
+						print("Link deleted: " .. link)
+						-- Refresh the buffer
+						create_links_buffer()
+						vim.api.nvim_win_set_buf(0, buf)
+					end
+				end)
+			end
+		end,
+		desc = "Delete selected link",
+	})
+
+	-- Make buffer read-only after setup
+	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+
+	return buf
+end
+
 function M.list_links()
 	if #links == 0 then
 		print("No links saved.")
 		return
 	end
 
-	vim.ui.select(links, {
-		prompt = "Select a link to open:",
-		format = function(item)
-			return item
-		end,
-	}, function(selected_link, index)
-		if selected_link then
-			open_link_in_browser(selected_link)
-		end
-	end)
+	-- Create buffer in a new window
+	vim.cmd("split")
+	local buf = create_links_buffer()
+	vim.api.nvim_win_set_buf(0, buf)
 end
 
 -- **Initialization: immediately read links from file when module is loaded**
